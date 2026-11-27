@@ -1,0 +1,99 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "event": {
+      ".read": true,
+      ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      ".validate": "newData.hasChildren(['name', 'date', 'startTime', 'endTime', 'venue', 'priceSingle', 'currency'])"
+    },
+    "userProfiles": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['displayName'])",
+        "displayName": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60"
+        }
+      }
+    },
+    "accessKeys": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      ".indexOn": [
+        "createdAt"
+      ],
+      "$code": {
+        ".read": "auth != null",
+        "redeemedBy": {
+          ".write": "auth != null && !data.exists() && newData.val() === auth.uid && data.parent().child('isActive').val() === true && (!data.parent().child('expiresAt').exists() || data.parent().child('expiresAt').val() > now)"
+        },
+        "redeemedAt": {
+          ".write": "auth != null && !data.exists() && newData.parent().child('redeemedBy').val() === auth.uid",
+          ".validate": "newData.isNumber() && newData.val() <= now"
+        },
+        "ticketId": {
+          ".write": "auth != null && !data.exists() && newData.parent().child('redeemedBy').val() === auth.uid && newData.parent().parent().parent().child('tickets').child(newData.val()).child('userId').val() === auth.uid"
+        },
+        ".validate": "newData.hasChildren(['code', 'isActive', 'tier']) && (newData.child('tier').val() === 'single' || newData.child('tier').val() === 'couple')"
+      }
+    },
+    "tickets": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      ".indexOn": [
+        "createdAt",
+        "scannedAt"
+      ],
+      "$ticketId": {
+        ".read": true,
+        ".write": "auth != null && !data.exists() && !root.child('userTickets').child(auth.uid).exists() && newData.child('userId').val() === auth.uid && newData.child('id').val() === $ticketId && newData.child('isScanned').val() === false && root.child('accessKeys').child(newData.child('accessKey').val()).child('redeemedBy').exists() === false && newData.parent().parent().child('accessKeys').child(newData.child('accessKey').val()).child('redeemedBy').val() === auth.uid && newData.parent().parent().child('accessKeys').child(newData.child('accessKey').val()).child('ticketId').val() === $ticketId && newData.child('tier').val() === root.child('accessKeys').child(newData.child('accessKey').val()).child('tier').val() && ((newData.child('tier').val() === 'single' && newData.child('admits').val() === 1) || (newData.child('tier').val() === 'couple' && newData.child('admits').val() === 2))",
+        ".validate": "newData.hasChildren(['id', 'userId', 'userName', 'accessKey', 'tier', 'admits', 'createdAt', 'isScanned'])",
+        "userName": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60"
+        },
+        "isScanned": {
+          ".validate": "newData.isBoolean()"
+        },
+        "partnerName": {
+          ".validate": "newData.isString() && newData.val().length <= 40"
+        }
+      }
+    },
+    "userTickets": {
+      ".read": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$ticketId": {
+          ".write": "auth != null && auth.uid === $uid && !data.exists() && !root.child('userTickets').child($uid).exists() && newData.val() === true && newData.parent().parent().parent().child('tickets').child($ticketId).child('userId').val() === auth.uid"
+        }
+      }
+    },
+    "stats": {
+      ".read": true,
+      ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      "people": {
+        ".write": "auth != null && !root.child('userTickets').child(auth.uid).exists() && newData.parent().parent().child('userTickets').child(auth.uid).exists()",
+        ".validate": "newData.isNumber() && (newData.val() === (data.exists() ? data.val() : 0) + 1 || newData.val() === (data.exists() ? data.val() : 0) + 2)"
+      }
+    },
+    "wall": {
+      ".read": true,
+      ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
+      ".indexOn": [
+        "at"
+      ],
+      "$ticketId": {
+        ".write": "auth != null && !data.exists() && !root.child('tickets').child($ticketId).exists() && newData.parent().parent().child('tickets').child($ticketId).child('userId').val() === auth.uid",
+        ".validate": "newData.hasChildren(['name', 'tier', 'at']) && newData.child('name').isString() && newData.child('name').val().length <= 24"
+      }
+    }
+  }
+}

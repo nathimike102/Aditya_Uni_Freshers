@@ -1,41 +1,40 @@
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
+import { defineConfig, loadEnv } from 'vite';
+import react from '@vitejs/plugin-react';
 
-export default defineConfig({
-  plugins: [react()],
-  
-  build: {
-    sourcemap: false, 
-    
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom'],
-          firebase: ['firebase/app', 'firebase/auth', 'firebase/database'],
-          utils: ['qrcode', 'html2canvas', 'jspdf', 'file-saver']
-        }
-      }
+// Absolute site URL for canonical / Open Graph tags. On Vercel this falls back to
+// the project's production domain automatically.
+const siteUrl = (env) =>
+  (
+    env.VITE_SITE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) ||
+    'http://localhost:3000'
+  ).replace(/\/$/, '');
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const url = siteUrl(env);
+  return {
+    plugins: [
+      react(),
+      {
+        name: 'site-url',
+        transformIndexHtml: { order: 'pre', handler: (html) => html.replaceAll('__SITE_URL__', url) },
+      },
+    ],
+    build: {
+      sourcemap: false,
+      target: 'es2020',
+      chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            react: ['react', 'react-dom', 'react-router-dom'],
+            firebase: ['firebase/app', 'firebase/auth', 'firebase/database'],
+          },
+        },
+      },
     },
-    
-    minify: 'esbuild',
-    target: 'esnext',
-    assetsInlineLimit: 4096,
-    chunkSizeWarningLimit: 1000
-  },
-  server: {
-    port: 3000,
-    open: true,
-    host: true,
-    historyApiFallback: true
-  },
-  preview: {
-    port: 3000,
-    open: true,
-    host: true,
-    historyApiFallback: true
-  },
-  envPrefix: 'VITE_',
-  define: {
-    __PROD__: JSON.stringify(process.env.NODE_ENV === 'production')
-  }
-})
+    server: { port: 3000, host: true },
+    preview: { port: 3000, host: true },
+  };
+});

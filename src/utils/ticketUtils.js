@@ -1,176 +1,85 @@
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
-import { saveAs } from 'file-saver';
+import { BRAND } from '../brand';
+import { shortTicketId } from '../lib/keys';
 
-export const convertTicketToImage = async (ticketElement, options = {}) => {
-  try {
-    const {
-      backgroundColor = '#ffffff',
-      scale = 2,
-      useCORS = true,
-      allowTaint = true,
-      ...otherOptions
-    } = options;
+export const ticketUrl = (ticketId, origin = window.location.origin) => `${origin}/verify-ticket/${ticketId}`;
 
-    const canvas = await html2canvas(ticketElement, {
-      backgroundColor,
-      scale,
-      useCORS,
-      allowTaint,
-      logging: false,
-      width: ticketElement.scrollWidth,
-      height: ticketElement.scrollHeight,
-      ...otherOptions
-    });
+const fileBase = (ticket) => `SemsOut26-Pass-${shortTicketId(ticket.id)}`;
 
-    return canvas;
-  } catch (error) {
-    console.error('Error converting ticket to image:', error);
-    throw new Error('Failed to convert ticket to image');
-  }
-};
-
-export const canvasToBlob = (canvas, quality = 0.9) => {
-  return new Promise((resolve) => {
-    canvas.toBlob(resolve, 'image/jpeg', quality);
+const renderCanvas = async (element) => {
+  const { default: html2canvas } = await import('html2canvas');
+  await document.fonts?.ready;
+  return html2canvas(element, {
+    backgroundColor: '#0E3B2C',
+    scale: Math.min(3, Math.max(2, window.devicePixelRatio || 2)),
+    useCORS: true,
+    logging: false,
+    // html2canvas restarts CSS animations in its cloned document; freeze everything at the end state.
+    onclone: (doc) => {
+      const style = doc.createElement('style');
+      style.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}.pen-draw{stroke-dashoffset:0!important}';
+      doc.head.appendChild(style);
+    },
   });
 };
 
-export const downloadTicketAsPDF = async (ticketElement, ticketInfo) => {
+const canvasToBlob = (canvas) => new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+
+const saveBlob = (blob, filename) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
+
+export const downloadTicketImage = async (element, ticket) => {
+  const canvas = await renderCanvas(element);
+  saveBlob(await canvasToBlob(canvas), `${fileBase(ticket)}.png`);
+};
+
+export const downloadTicketPdf = async (element, ticket) => {
+  const [{ jsPDF }, canvas] = await Promise.all([import('jspdf'), renderCanvas(element)]);
+  const w = canvas.width / 2;
+  const h = canvas.height / 2;
+  const pdf = new jsPDF({ orientation: w > h ? 'landscape' : 'portrait', unit: 'px', format: [w, h], hotfixes: ['px_scaling'] });
+  pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, w, h);
+  pdf.setProperties({ title: `${BRAND.fullName} pass ${shortTicketId(ticket.id)}`, creator: BRAND.fullName });
+  pdf.save(`${fileBase(ticket)}.pdf`);
+};
+
+/** Shares the pass image through the phone's share sheet. Returns false if the browser can't. */
+export const shareTicketImage = async (element, ticket) => {
+  if (!navigator.share) return false;
+  const canvas = await renderCanvas(element);
+  const blob = await canvasToBlob(canvas);
+  const file = new File([blob], `${fileBase(ticket)}.png`, { type: 'image/png' });
+  const data = { files: [file], title: BRAND.fullName, text: `My pass for ${BRAND.fullName}` };
+  if (navigator.canShare && !navigator.canShare(data)) return false;
   try {
-    const canvas = await convertTicketToImage(ticketElement, {
-      backgroundColor: '#1a1a2e',
-      scale: 3
-    });
-
-    const imgData = canvas.toDataURL('image/jpeg', 1.0);
-    
-    const pdf = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4'
-    });
-
-    const pdfWidth = pdf.internal.pageSize.getWidth();
-    const pdfHeight = pdf.internal.pageSize.getHeight();
-    const canvasAspectRatio = canvas.height / canvas.width;
-    const imgWidth = pdfWidth - 20;
-    const imgHeight = imgWidth * canvasAspectRatio;
-    const x = 10;
-    const y = Math.max(10, (pdfHeight - imgHeight) / 2);
-    pdf.addImage(imgData, 'JPEG', x, y, imgWidth, imgHeight);
-    
-    pdf.setProperties({
-      title: `Freshers Welcome 2025 - Ticket ${ticketInfo.id.substring(0, 8)}`,
-      subject: 'Event Ticket',
-      author: 'Aditya University',
-      creator: 'Freshers Event System'
-    });
-
-    const fileName = `FreshersTicket_${ticketInfo.userName}_${ticketInfo.id.substring(0, 8)}.pdf`;
-    pdf.save(fileName);
-    
-    return true;
+    await navigator.share(data);
   } catch (error) {
-    console.error('Error generating PDF:', error);
-    throw new Error('Failed to generate PDF');
+    if (error?.name !== 'AbortError') throw error;
   }
+  return true;
 };
 
-export const shareTicketAsImage = async (ticketElement, ticketInfo, platform = 'native') => {
+export const copyText = async (text) => {
   try {
-    const canvas = await convertTicketToImage(ticketElement, {
-      backgroundColor: '#1a1a2e',
-      scale: 2
-    });
-
-    const blob = await canvasToBlob(canvas);
-    
-    const fileName = `FreshersTicket_${ticketInfo.userName}_${ticketInfo.id.substring(0, 8)}.jpg`;
-    const file = new File([blob], fileName, { type: 'image/jpeg' });
-
-    const shareData = {
-      title: 'Freshers Welcome 2025 🎉',
-      text: `I'm attending the Freshers Welcome 2025! 🎊\n\nEvent: ${ticketInfo.eventName || 'Freshers Welcome 2025'}\nDate: ${ticketInfo.eventDate || 'Thursday, October 2, 2025'}\nVenue: ${ticketInfo.venue || 'Aditya University'}\n\n#FreshersWelcome2025 #AdityaUniversity #FreshersParty`,
-      files: [file]
-    };
-
-    if (platform === 'native' && navigator.share && navigator.canShare(shareData)) {
-      await navigator.share(shareData);
-      return true;
-    }
-
-    saveAs(blob, fileName);
-    
-    return {
-      success: true,
-      message: 'Image downloaded! You can now share it on your preferred platform.',
-      blob,
-      fileName
-    };
-
-  } catch (error) {
-    console.error('Error sharing ticket:', error);
-    throw new Error('Failed to share ticket');
-  }
-};
-
-export const generateShareUrls = (ticketInfo, ticketUrl) => {
-  const text = encodeURIComponent(`I'm attending the Freshers Welcome 2025! 🎊\n\nEvent: ${ticketInfo.eventName || 'Freshers Welcome 2025'}\nDate: ${ticketInfo.eventDate || 'Thursday, October 2, 2025'}\nVenue: ${ticketInfo.venue || 'Aditya University'}\n\n#FreshersWelcome2025 #AdityaUniversity`);
-  const url = encodeURIComponent(ticketUrl);
-  const title = encodeURIComponent('Freshers Welcome 2025 🎉');
-
-  return {
-    whatsapp: `https://wa.me/?text=${text}%20${url}`,
-    facebook: `https://www.facebook.com/sharer/sharer.php?u=${url}&quote=${text}`,
-    twitter: `https://twitter.com/intent/tweet?text=${text}&url=${url}&hashtags=FreshersWelcome2025,AdityaUniversity`,
-    linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${url}&summary=${text}`,
-    telegram: `https://t.me/share/url?url=${url}&text=${text}`,
-    reddit: `https://reddit.com/submit?url=${url}&title=${title}`,
-    email: `mailto:?subject=${title}&body=${decodeURIComponent(text)}%0A%0A${decodeURIComponent(url)}`
-  };
-};
-
-export const copyTicketLink = async (ticketUrl, ticketInfo) => {
-  try {
-    const shareText = `Freshers Welcome 2025 🎉\n\nI'm attending the Freshers Welcome event!\n\nTicket: ${ticketUrl}\n\n#FreshersWelcome2025 #AdityaUniversity`;
-    
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(shareText);
-    } else {
-      const textArea = document.createElement('textarea');
-      textArea.value = shareText;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textArea);
-    }
-    
+    await navigator.clipboard.writeText(text);
     return true;
-  } catch (error) {
-    console.error('Error copying to clipboard:', error);
-    return false;
-  }
-};
-
-export const generateTicketUrl = (ticketId, domain = window.location.origin) => {
-  return `${domain}/verify-ticket/${ticketId}`;
-};
-
-export const downloadTicketAsImage = async (ticketElement, ticketInfo) => {
-  try {
-    const canvas = await convertTicketToImage(ticketElement, {
-      backgroundColor: '#1a1a2e',
-      scale: 3
-    });
-
-    const blob = await canvasToBlob(canvas, 1.0);
-    const fileName = `FreshersTicket_${ticketInfo.userName}_${ticketInfo.id.substring(0, 8)}.jpg`;
-    
-    saveAs(blob, fileName);
-    return true;
-  } catch (error) {
-    console.error('Error downloading image:', error);
-    throw new Error('Failed to download image');
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
   }
 };
